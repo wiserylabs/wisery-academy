@@ -236,6 +236,8 @@ describe("connected portal", () => {
     await user.click(screen.getByRole("button", { name: "FAQ" }));
     expect(await screen.findByText(/as long as your subscription is active/)).toBeInTheDocument();
     expect(screen.queryByText("Are the slide decks editable?")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "How does the certification exam work?" }));
+    expect(screen.getByText("The exam opens once a user completes all of his required reading items")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Contact" }));
     expect(await screen.findAllByText(/support@wiserylabs\.ai/)).toHaveLength(3);
     expect(screen.queryByText(/24\/7/)).not.toBeInTheDocument();

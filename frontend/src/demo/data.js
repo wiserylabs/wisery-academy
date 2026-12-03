@@ -231,7 +231,7 @@ export const FAQS = [
   { q: "Can I use the sample datasets in my own environment?", a: "Yes. Every dataset is synthetic or irreversibly anonymized and is licensed for practice and internal training inside your organisation. You may not redistribute it externally, publish it, or use it to benchmark other products." },
   { q: "Why can I see the Technical Section but not open it?", a: "It is listed so you know what exists and can point a colleague at it. The content itself is limited to Wisery Tier 1 and Tier 2 support engineers and the platform on-call team. Use Request access if your role changed." },
   { q: "A file I need is missing or out of date. What now?", a: "Contact Support@wiserylabs.ai and include the track and file name. Missing files are usually restored the same day; version questions go to the platform team, who publish an updated manifest." },
-  { q: "How does the certification exam work?", a: "The exam opens two weeks after your course ends and stays open for 60 days. It is 80 questions across six domains, proctored remotely, and your enrolment includes two mock attempts plus one retake." },
+  { q: "How does the certification exam work?", a: "The exam opens once a user completes all of his required reading items" },
   { q: "Does search look inside the files?", a: "Yes — search covers file contents, individual lab steps and FAQ answers. Restricted material returns titles only, so you can tell something exists without seeing it." },
   { q: "Can I share my login with a colleague?", a: "No. Accounts are tied to a person, and downloads are logged. Additional seats can be added by your account admin at no cost for staff who attended the course." },
 ];
