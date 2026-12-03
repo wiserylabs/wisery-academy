@@ -20,7 +20,7 @@ function applyFilter(files, filter) {
   }
 }
 
-function FileRow({ file, index, manageMode, columns, actions }) {
+function FileRow({ file, number, manageMode, columns, actions }) {
   const isDraft = file.status === "draft";
   const open = () => { if (!manageMode) actions.download(file); };
 
@@ -33,7 +33,7 @@ function FileRow({ file, index, manageMode, columns, actions }) {
       tabIndex={0}
       onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), open())}
     >
-      <span className="file-cell cell-index">{isDraft ? "NEW" : String(index + 1).padStart(2, "0")}</span>
+      <span className="file-cell cell-index">{isDraft ? "NEW" : String(number).padStart(2, "0")}</span>
       <span className="file-cell cell-title">
         <span className="file-title-row">
           <span className="file-title">{file.title}</span>
@@ -103,7 +103,20 @@ export default function Category({ track, files, loadingFiles, role, actions }) 
   const restricted = track.slug === "technical-section";
   const isExam = track.slug === "certification-exam";
 
-  const visible = useMemo(() => applyFilter(files || [], filter), [files, filter]);
+  // Files are listed and numbered in the order they were uploaded (oldest =
+  // 01), so a course's modules read 1, 2, 3... A file keeps its number under
+  // every filter; drafts show "NEW" until they're published.
+  const chronological = useMemo(
+    () => [...(files || [])].sort((a, b) => new Date(a.created_at) - new Date(b.created_at)),
+    [files],
+  );
+  const numberOf = useMemo(() => {
+    const numbers = {};
+    let n = 0;
+    chronological.forEach((f) => { if (f.status !== "draft") numbers[f.id] = ++n; });
+    return numbers;
+  }, [chronological]);
+  const visible = useMemo(() => applyFilter(chronological, filter), [chronological, filter]);
   const num = String(track.sort_order || 0).padStart(2, "0");
   const total = track.published_count || 0;
   const done = track.completed_count || 0;
@@ -160,7 +173,7 @@ export default function Category({ track, files, loadingFiles, role, actions }) 
           ))}
         </div>
         <div className="cat-toolbar-right">
-          <span className="row-count">{visible.length} items · newest first</span>
+          <span className="row-count">{visible.length} items · {filter === "Recently updated" ? "newest first" : "in upload order"}</span>
           {manageMode && (
             <button type="button" className="btn btn-solid sm" onClick={() => actions.openUpload(track.id)}>
               <Icon name="plus" size={15} /> Add files
@@ -183,8 +196,8 @@ export default function Category({ track, files, loadingFiles, role, actions }) 
         ) : visible.length === 0 ? (
           <div className="file-empty">No files here yet.</div>
         ) : (
-          visible.map((file, i) => (
-            <FileRow key={file.id} file={file} index={i} manageMode={manageMode} columns={columns} actions={actions} />
+          visible.map((file) => (
+            <FileRow key={file.id} file={file} number={numberOf[file.id]} manageMode={manageMode} columns={columns} actions={actions} />
           ))
         )}
       </div>

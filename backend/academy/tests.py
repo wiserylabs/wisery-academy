@@ -1,9 +1,11 @@
+import datetime
 import hashlib
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.utils import timezone
 
-from .models import AuditLog, FileAsset, Track
+from .models import AuditLog, FileAsset, SiteSettings, Track
 
 
 @pytest.fixture
@@ -324,3 +326,110 @@ class TestEditorConfirmedCompletion:
         )
         assert bad_id.status_code == 400
         assert bad_flag.status_code == 400
+
+
+@pytest.mark.django_db
+class TestCertificationExamGate:
+    """The exam library opens to a learner only when the window is open AND an
+    Editor has completed every must-read item for them."""
+
+    @pytest.fixture
+    def exam_track(self, db):
+        return Track.objects.create(slug="certification-exam", title="Certification Exam", sort_order=8)
+
+    @pytest.fixture
+    def setup(self, track, exam_track):
+        today = timezone.localdate()
+        site = SiteSettings.load()
+        site.exam_opens_at = today - datetime.timedelta(days=1)
+        site.exam_closes_at = today + datetime.timedelta(days=30)
+        site.exam_track = exam_track
+        site.save()
+        reading = FileAsset.objects.create(
+            track=track, title="Day 1 deck", status="published", visibility="all", must_read=True,
+        )
+        exam_file = FileAsset.objects.create(
+            track=exam_track, title="The exam", status="published", visibility="all",
+        )
+        return reading, exam_file
+
+    def _complete(self, as_user, editor, learner, file):
+        resp = as_user(editor).patch(
+            f"/api/learners/{learner.id}/progress/", {"file": str(file.id), "completed": True}, format="json",
+        )
+        assert resp.status_code == 200, resp.data
+
+    def _exam_files(self, client, exam_track):
+        return client.get(f"/api/files/?track={exam_track.id}").data["results"]
+
+    def test_locked_until_required_reading_is_completed(self, as_user, editor, student, exam_track, setup):
+        reading, exam_file = setup
+        client = as_user(student)
+        assert self._exam_files(client, exam_track) == []
+        assert client.get(f"/api/files/{exam_file.id}/").status_code == 404
+        s = client.get("/api/settings/").data
+        assert (s["exam_unlocked"], s["required_completed"], s["required_total"]) == (False, 0, 1)
+
+        self._complete(as_user, editor, student, reading)
+        client = as_user(student)
+        assert [f["title"] for f in self._exam_files(client, exam_track)] == ["The exam"]
+        s = client.get("/api/settings/").data
+        assert (s["exam_unlocked"], s["required_completed"], s["required_total"]) == (True, 1, 1)
+
+    def test_closed_window_keeps_it_locked_even_when_complete(self, as_user, editor, student, exam_track, setup):
+        reading, _ = setup
+        self._complete(as_user, editor, student, reading)
+        site = SiteSettings.load()
+        site.exam_closes_at = timezone.localdate() - datetime.timedelta(days=1)
+        site.exam_opens_at = site.exam_closes_at - datetime.timedelta(days=10)
+        site.save()
+        client = as_user(student)
+        assert self._exam_files(client, exam_track) == []
+        assert client.get("/api/settings/").data["exam_unlocked"] is False
+
+    def test_editors_always_see_the_exam_library(self, as_user, editor, exam_track, setup):
+        client = as_user(editor)
+        assert [f["title"] for f in self._exam_files(client, exam_track)] == ["The exam"]
+        assert client.get("/api/settings/").data["exam_unlocked"] is True
+
+    def test_must_read_items_inside_the_exam_library_do_not_count(self, as_user, student, exam_track, setup):
+        FileAsset.objects.create(
+            track=exam_track, title="Exam rules", status="published", visibility="all", must_read=True,
+        )
+        assert as_user(student).get("/api/settings/").data["required_total"] == 1
+
+    def test_locked_exam_library_counts_for_nothing_on_the_track_list(self, as_user, student, exam_track, setup):
+        FileAsset.objects.create(
+            track=exam_track, title="Exam rules", status="published", visibility="all", must_read=True,
+        )
+        rows = as_user(student).get("/api/tracks/").data["results"]
+        exam_row = next(t for t in rows if t["slug"] == "certification-exam")
+        assert exam_row["must_read_count"] == 0
+
+
+@pytest.mark.django_db(transaction=True)
+def test_migration_0006_updates_copy_and_moves_exam_link_off_the_study_guide():
+    """Replays the live situation: tracks seeded with the old copy, and the
+    exam link still pointing at the study guide (seeded before #5)."""
+    from django.db import connection
+    from django.db.migrations.executor import MigrationExecutor
+
+    before = [("academy", "0005_fileprogress_completed")]
+    executor = MigrationExecutor(connection)
+    executor.migrate(before)
+    old_apps = executor.loader.project_state(before).apps
+    OldTrack = old_apps.get_model("academy", "Track")
+    study = OldTrack.objects.create(slug="study-guide", title="Certification Study Guide", sort_order=6)
+    OldTrack.objects.create(slug="admin-guide", title="Administrator Guide", description="old", sort_order=5)
+    old_apps.get_model("academy", "SiteSettings").objects.create(pk=1, exam_track_id=study.id)
+
+    executor = MigrationExecutor(connection)
+    executor.migrate(executor.loader.graph.leaf_nodes())
+
+    admin = Track.objects.get(slug="admin-guide")
+    assert (admin.title, admin.description) == ("Troubleshooting Guide", "FAQs and system troubleshooting")
+    assert Track.objects.get(slug="study-guide").description == (
+        "Focused review aligned to the certification and sanity process"
+    )
+    exam = Track.objects.get(slug="certification-exam")
+    assert SiteSettings.objects.get(pk=1).exam_track_id == exam.id

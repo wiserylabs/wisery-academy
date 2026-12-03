@@ -11,13 +11,20 @@ function ExamRow({ settings, role, tracks, actions }) {
   const status = settings?.exam_status || "unset";
   const open = status === "open";
   const trackId = settings?.exam_track;
-  // Readers reach the exam library only while it's open; editors can always
-  // open it to manage its files.
-  const canOpen = !!trackId && (open || role === "editor");
+  const isEditor = role === "editor";
+  // A learner reaches the exam library only while the window is open AND every
+  // required-reading item has been marked completed for them (the server
+  // decides: exam_unlocked). Editors can always open it to manage its files.
+  const unlocked = isEditor || !!settings?.exam_unlocked;
+  const canOpen = !!trackId && (isEditor || (open && unlocked));
 
   let text = "Not scheduled";
   let tone = "dim";
-  if (status === "open") {
+  if (status === "open" && !unlocked) {
+    const done = settings.required_completed ?? 0;
+    const total = settings.required_total ?? 0;
+    text = `After required reading (${done}/${total})`;
+  } else if (status === "open") {
     text = settings.exam_closes_at ? `Closes ${monthDay(settings.exam_closes_at)}` : "Open now";
     tone = "accent";
   } else if (status === "upcoming") {
@@ -161,7 +168,10 @@ export default function Home({ tracks, tracksError, role, settings, actions }) {
         {technical && (
           <button type="button" className="technical-card" onClick={openTechnical}>
             <div className="technical-card-body">
-              <span className="pill restricted"><Icon name="lock" size={12} /> Restricted</span>
+              <span className="technical-card-pills">
+                <span className="pill restricted"><Icon name="lock" size={12} /> Restricted</span>
+                <span className="pill tier">For Tier 1/2 Engineers</span>
+              </span>
               <h3>{technical.title}</h3>
               <p>{technical.description}</p>
               <span className="technical-card-cta">
