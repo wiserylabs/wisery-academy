@@ -11,6 +11,7 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from .access import exam_access, visible_published_for
 from .models import AuditLog, FileAsset, FileProgress, SiteSettings, Track
 from .permissions import CanViewFile, IsEditor
 from .serializers import FileAssetSerializer, SiteSettingsSerializer, TrackSerializer
@@ -27,18 +28,6 @@ def log_action(request, action_name, obj, **metadata):
         metadata=metadata,
         ip_address=request.META.get("REMOTE_ADDR"),
     )
-
-
-def visible_published_for(user):
-    """Published files the given user may see -- the same draft/visibility
-    rules FileAssetViewSet applies to the requesting user, but for any user,
-    so an Editor can work with a learner's view of the content."""
-    qs = FileAsset.objects.filter(status="published").select_related("track")
-    if user.is_editor:
-        return qs
-    if user.is_technical_or_above:
-        return qs.exclude(visibility="editors_only")
-    return qs.filter(visibility="all")
 
 
 class TrackViewSet(viewsets.ReadOnlyModelViewSet):
@@ -63,8 +52,15 @@ class FileAssetViewSet(viewsets.ModelViewSet):
 
         qs = qs.filter(status="published")
         if user.is_technical_or_above:
-            return qs.exclude(visibility="editors_only")
-        return qs.filter(visibility="all")
+            qs = qs.exclude(visibility="editors_only")
+        else:
+            qs = qs.filter(visibility="all")
+        # The certification-exam library stays shut until the learner's
+        # required reading is all completed (and the exam window is open).
+        site_settings, unlocked = exam_access(self.request)
+        if site_settings.exam_track_id and not unlocked:
+            qs = qs.exclude(track_id=site_settings.exam_track_id)
+        return qs
 
     def get_permissions(self):
         if self.action in ("create", "update", "partial_update", "destroy", "publish"):
@@ -141,11 +137,11 @@ class SiteSettingsView(APIView):
         return [permissions.IsAuthenticated()]
 
     def get(self, request):
-        return Response(SiteSettingsSerializer(SiteSettings.load()).data)
+        return Response(SiteSettingsSerializer(SiteSettings.load(), context={"request": request}).data)
 
     def patch(self, request):
         obj = SiteSettings.load()
-        serializer = SiteSettingsSerializer(obj, data=request.data, partial=True)
+        serializer = SiteSettingsSerializer(obj, data=request.data, partial=True, context={"request": request})
         serializer.is_valid(raise_exception=True)
         serializer.save()
         log_action(request, "settings_update", obj)

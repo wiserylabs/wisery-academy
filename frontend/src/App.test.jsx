@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App.jsx";
@@ -21,6 +21,11 @@ const TRACKS = [
 ];
 
 const FILES = {
+  // The API returns newest first; the UI must list and number in upload order.
+  t1: [
+    { id: "m2", track: "t1", title: "Module 2 Investigations & Reporting", version: "1.0", size_bytes: 1200000, mime_type: "", visibility: "all", status: "published", annotation: "", download_url: null, downloaded: false, completed: false, created_at: "2026-12-03T10:55:00Z", published_at: "2026-12-03T10:55:00Z" },
+    { id: "m1", track: "t1", title: "Module 1 Admin Console", version: "1.0", size_bytes: 1800000, mime_type: "", visibility: "all", status: "published", annotation: "", download_url: null, downloaded: false, completed: false, created_at: "2026-12-03T10:54:00Z", published_at: "2026-12-03T10:54:00Z" },
+  ],
   t2: [
     { id: "f1", track: "t2", title: "Building your first entity graph", version: "2.4.1", size_bytes: 19000000, mime_type: "application/pdf", visibility: "all", status: "published", annotation: "", download_url: "http://x/f1.pdf", downloaded: false, completed: true, created_at: "2026-08-21T00:00:00Z", published_at: "2026-08-21T00:00:00Z" },
   ],
@@ -56,6 +61,7 @@ vi.mock("./api.js", () => {
         exam_opens_at: "2026-08-01", exam_closes_at: "2026-12-01",
         exam_track: "t1", exam_track_slug: "slide-decks", exam_track_title: "Slide Decks",
         exam_status: "open", exam_is_open: true,
+        exam_unlocked: true, required_completed: 1, required_total: 1,
       })),
       learnerProgress: vi.fn(async () => ({
         user: { id: 1, email: "dana@wisery.ai", full_name: "Dana Levi", role: "student" },
@@ -186,6 +192,53 @@ describe("connected portal", () => {
     await user.click(box);
     expect(api.setLearnerCompletion).toHaveBeenCalledWith(1, "f1", true);
     await waitFor(() => expect(box).toBeChecked());
+  });
+
+  it("lists and numbers a track's files in upload order", async () => {
+    const user = await loginAs("Dana Levi");
+    await user.click(screen.getByRole("heading", { name: "Slide Decks" }));
+    await screen.findByText("Module 1 Admin Console");
+    const titles = screen.getAllByText(/^Module \d/).map((el) => el.textContent);
+    expect(titles).toEqual(["Module 1 Admin Console", "Module 2 Investigations & Reporting"]);
+    expect(screen.getByText(/items · in upload order/)).toBeInTheDocument();
+  });
+
+  it("keeps the certification exam locked until required reading is completed", async () => {
+    const original = api.settings.getMockImplementation();
+    api.settings.mockImplementation(async () => ({
+      exam_opens_at: "2026-08-01", exam_closes_at: "2026-12-01", exam_track: "t1",
+      exam_status: "open", exam_is_open: true,
+      exam_unlocked: false, required_completed: 1, required_total: 2,
+    }));
+    try {
+      await loginAs("Dana Levi");
+      expect(await screen.findByText("After required reading (1/2)")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Certification exam/ })).not.toBeInTheDocument();
+    } finally {
+      api.settings.mockImplementation(original);
+    }
+  });
+
+  it("refreshes a learner's data when the tab regains focus (no re-login)", async () => {
+    await loginAs("Dana Levi");
+    const before = api.tracks.mock.calls.length;
+    fireEvent(window, new Event("focus"));
+    await waitFor(() => expect(api.tracks.mock.calls.length).toBeGreaterThan(before));
+  });
+
+  it("labels the Technical Section card for Tier 1/2 Engineers", async () => {
+    await loginAs("Dana Levi");
+    expect(screen.getByText("For Tier 1/2 Engineers")).toBeInTheDocument();
+  });
+
+  it("shows the approved FAQ and contact wording", async () => {
+    const user = await loginAs("Dana Levi");
+    await user.click(screen.getByRole("button", { name: "FAQ" }));
+    expect(await screen.findByText(/as long as your subscription is active/)).toBeInTheDocument();
+    expect(screen.queryByText("Are the slide decks editable?")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Contact" }));
+    expect(await screen.findAllByText(/support@wiserylabs\.ai/)).toHaveLength(3);
+    expect(screen.queryByText(/24\/7/)).not.toBeInTheDocument();
   });
 
   it("lets an Editor edit the certification exam window", async () => {

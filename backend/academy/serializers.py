@@ -1,6 +1,6 @@
-from django.utils import timezone
 from rest_framework import serializers
 
+from .access import exam_access, required_reading
 from .models import FileAsset, FileProgress, SiteSettings, Track
 
 
@@ -116,6 +116,9 @@ class TrackSerializer(serializers.ModelSerializer):
             return qs.filter(visibility="all")
         if user.is_editor:
             return qs
+        site_settings, unlocked = exam_access(request)
+        if obj.id == site_settings.exam_track_id and not unlocked:
+            return qs.none()  # a locked exam library counts for nothing
         if user.is_technical_or_above:
             return qs.exclude(visibility="editors_only")
         return qs.filter(visibility="all")
@@ -166,23 +169,48 @@ class SiteSettingsSerializer(serializers.ModelSerializer):
     exam_track_title = serializers.CharField(source="exam_track.title", read_only=True, default=None)
     exam_status = serializers.SerializerMethodField()
     exam_is_open = serializers.SerializerMethodField()
+    # For the requesting user: can they open the exam library now, and how far
+    # along is the required reading that unlocks it.
+    exam_unlocked = serializers.SerializerMethodField()
+    required_completed = serializers.SerializerMethodField()
+    required_total = serializers.SerializerMethodField()
 
     class Meta:
         model = SiteSettings
         fields = [
             "exam_opens_at", "exam_closes_at", "exam_track",
             "exam_track_slug", "exam_track_title", "exam_status", "exam_is_open",
+            "exam_unlocked", "required_completed", "required_total",
         ]
 
+    def _user(self):
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        return user if user and user.is_authenticated else None
+
+    def _reading(self, obj):
+        if not hasattr(self, "_reading_cache"):
+            user = self._user()
+            self._reading_cache = required_reading(user, obj) if user else (0, 0)
+        return self._reading_cache
+
     def get_exam_status(self, obj):
-        if not obj.exam_opens_at or not obj.exam_closes_at:
-            return "unset"
-        today = timezone.localdate()
-        if today < obj.exam_opens_at:
-            return "upcoming"
-        if today > obj.exam_closes_at:
-            return "closed"
-        return "open"
+        return obj.exam_status()
+
+    def get_exam_unlocked(self, obj):
+        user = self._user()
+        if not user:
+            return False
+        if user.is_editor:
+            return True
+        done, total = self._reading(obj)
+        return obj.exam_status() == "open" and done == total
+
+    def get_required_completed(self, obj):
+        return self._reading(obj)[0]
+
+    def get_required_total(self, obj):
+        return self._reading(obj)[1]
 
     def get_exam_is_open(self, obj):
         return self.get_exam_status(obj) == "open"

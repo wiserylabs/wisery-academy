@@ -65,6 +65,30 @@ export function useApp() {
     else { setTracks([]); setFilesByTrack({}); setSettings(null); }
   }, [user, loadTracks, loadSettings]);
 
+  // Keep a learner's view current without signing in again: an Editor can mark
+  // their items completed (or unlock the exam) at any time. Re-fetch when the
+  // tab comes back into focus and once a minute while it's open.
+  const routeRef = useRef(route);
+  routeRef.current = route;
+  useEffect(() => {
+    if (!user) return undefined;
+    const refreshAll = () => {
+      if (document.visibilityState === "hidden") return;
+      loadTracks();
+      loadSettings();
+      const { name, trackId } = routeRef.current;
+      if (name === "category" && trackId) loadFiles(trackId);
+    };
+    const timer = setInterval(refreshAll, 60 * 1000);
+    window.addEventListener("focus", refreshAll);
+    document.addEventListener("visibilitychange", refreshAll);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", refreshAll);
+      document.removeEventListener("visibilitychange", refreshAll);
+    };
+  }, [user, loadTracks, loadSettings, loadFiles]);
+
   // ── Auth ──
   const finishLogin = useCallback(async (email, password) => {
     setAuthBusy(true);
@@ -97,8 +121,12 @@ export function useApp() {
   const go = useCallback((name, extra = {}) => {
     setRoute({ name, ...extra });
     window.scrollTo(0, 0);
+    // Every navigation also refreshes counts and the exam state (cheap), so
+    // progress an Editor just marked shows up on the next click.
+    loadTracks();
+    loadSettings();
     if ((name === "category" || name === "technical") && extra.trackId) loadFiles(extra.trackId);
-  }, [loadFiles]);
+  }, [loadFiles, loadTracks, loadSettings]);
 
   // ── Editor mutations ──
   const refresh = useCallback(async (trackId) => {

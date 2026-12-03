@@ -3,6 +3,7 @@ import uuid
 
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 
 class Track(models.Model):
@@ -170,3 +171,14 @@ class SiteSettings(models.Model):
     def load(cls):
         obj, _ = cls.objects.get_or_create(pk=1)
         return obj
+
+    def exam_status(self, today=None):
+        """unset | upcoming | open | closed -- on the server's date."""
+        if not self.exam_opens_at or not self.exam_closes_at:
+            return "unset"
+        today = today or timezone.localdate()
+        if today < self.exam_opens_at:
+            return "upcoming"
+        if today > self.exam_closes_at:
+            return "closed"
+        return "open"

@@ -18,6 +18,22 @@ function Toast({ toast }) {
   return <div className="toast" role="status"><Icon name="check" size={15} /> {toast}</div>;
 }
 
+function ExamLocked({ settings, actions }) {
+  const done = settings?.required_completed ?? 0;
+  const total = settings?.required_total ?? 0;
+  return (
+    <div className="category">
+      <button type="button" className="back-link" onClick={() => actions.go("home")}>
+        <Icon name="back" size={15} /> All materials
+      </button>
+      <div className="restricted-banner">
+        <Icon name="lock" size={15} /> The certification exam opens once all your required reading is
+        completed ({done}/{total}) and the exam window is open.
+      </div>
+    </div>
+  );
+}
+
 function CurrentRoute({ app }) {
   const { route, tracks, filesByTrack, loadingFiles, tracksError, settings, user, actions } = app;
 
@@ -28,6 +44,11 @@ function CurrentRoute({ app }) {
     // exists for them, but only as the locked "request access" page.
     if (track.slug === "technical-section" && user.role === "student") {
       return <Technical actions={actions} />;
+    }
+    // The exam library stays locked until the learner has finished their
+    // required reading (the API hides its files too; this explains why).
+    if (track.id === settings?.exam_track && user.role !== "editor" && !settings?.exam_unlocked) {
+      return <ExamLocked settings={settings} actions={actions} />;
     }
     return (
       <Category

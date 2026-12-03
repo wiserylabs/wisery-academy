@@ -2,9 +2,9 @@ import { useState } from "react";
 import { Icon } from "../demo/ui.jsx";
 
 const CHANNELS = [
-  { kicker: "Training", title: "Your training lead", blurb: "Course content, lab problems, certification scheduling and material requests.", detail: "academy@wisery.ai · 1 business day" },
-  { kicker: "Platform support", title: "Support desk", blurb: "Anything about a live Wisery deployment — incidents, configuration, upgrades.", detail: "support.wisery.ai · 24/7 for P1" },
-  { kicker: "Access", title: "Account & permissions", blurb: "Portal access, extra seats, role changes and Technical Section requests.", detail: "access@wisery.ai · 2 business days" },
+  { kicker: "Training", title: "Your training lead", blurb: "Course content, lab problems, certification scheduling and material requests.", detail: "support@wiserylabs.ai · 1 business day" },
+  { kicker: "Platform support", title: "Support desk", blurb: "Anything about a live Wisery deployment — incidents, configuration, upgrades.", detail: "support@wiserylabs.ai · Working hours Mon–Fri 09:00–18:00 (GMT+2)" },
+  { kicker: "Access", title: "Account & permissions", blurb: "Portal access, extra seats, role changes and Technical Section requests.", detail: "support@wiserylabs.ai · 2 business days" },
 ];
 const TOPICS = ["Material request", "Lab problem", "Certification", "Access / permissions", "Something else"];
 

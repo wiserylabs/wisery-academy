@@ -163,6 +163,8 @@ textarea { resize: vertical; }
   text-transform: uppercase;
 }
 .pill.restricted { color: var(--warn); background: var(--warn-soft); }
+.pill.tier { color: var(--accent); background: var(--accent-soft); }
+.technical-card-pills { display: inline-flex; flex-wrap: wrap; gap: 8px; }
 
 .status-pill {
   display: inline-flex;
